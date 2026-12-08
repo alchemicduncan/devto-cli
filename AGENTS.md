@@ -14,6 +14,7 @@ Guidelines for coding agents working in `devto-cli`.
   - `devto-list-articles/` — List and filter published articles or authenticated drafts (`articles me`).
   - `devto-publish-article/` — Create or update an article from a local markdown file.
 - `installer/` — `devto-cli-skills` Node.js (`>=18`) `npx` installer package (`bin/cli.mjs`, `scripts/sync-skills.mjs`, and synced `skills/` bundle).
+- `.github/workflows/` — GitHub Actions CI (`ci.yml`) and PyPI Trusted Publishing OIDC release workflow (`release.yml`).
 
 ## Architecture & Design Conventions
 
@@ -37,11 +38,11 @@ This repository is managed with colocated Git + Jujutsu (`jj`) with `trunk()` tr
 
 - Always pass `--no-pager` to `jj` commands (`jj --no-pager status`, `jj --no-pager log`, `jj --no-pager diff`).
 - Commit cleanly, advance bookmark `main` when ready (`jj --no-pager bookmark set main -r @-`), and push only when requested (`jj --no-pager git push --bookmark main`).
-- Never commit generated or local artifacts (`.venv/`, `.ruff_cache/`, `.pytest_cache/`, `.coverage`, `coverage.xml`, `.hypothesis/`, `.env`, `.claude/`, `.gemini/`).
+- Never commit generated or local artifacts (`.venv/`, `dist/`, `.ruff_cache/`, `.pytest_cache/`, `.coverage`, `coverage.xml`, `.hypothesis/`, `.env`, `.pypirc`, `.claude/`, `.gemini/`).
 
 ## Tooling & Best Practices
 
-This project standardizes on **Ruff**, **Pyright**, **pytest** (`pytest-cov`, `pytest-xdist`), and **Hypothesis** (configured in `pyproject.toml`, synced via `uv sync --all-extras`). Do not introduce `black`, `flake8`, `isort`, or `pylint`.
+This project standardizes on **Ruff**, **Pyright**, **pytest** (`pytest-cov`, `pytest-xdist`), **Hypothesis**, and **Twine** (configured in `pyproject.toml`, synced via `uv sync --all-extras`). Do not introduce `black`, `flake8`, `isort`, or `pylint`.
 
 ### 1. Linting & Formatting (Ruff)
 
@@ -83,7 +84,20 @@ Check coverage with `pytest-cov`:
 - **Property-based tests (`Hypothesis`):** Prefer `@given(...)` property tests for pure payload builders, query parameter filtering, and CLI flag/frontmatter helpers.
 - **Isolation:** Keep tests fast, offline, and deterministic using `httpx.MockTransport` and Click's `CliRunner`; never call the live `dev.to` API during normal test runs.
 
-### 4. Skills Installer (`installer/`)
+### 4. Packaging & Publishing (`uv build` + Twine + GitHub Actions OIDC)
+
+Validate distribution builds and PyPI metadata locally before releasing:
+
+```bash
+rm -rf dist && uv build
+.venv/bin/twine check --strict dist/*
+```
+
+- Automated publishing runs via `.github/workflows/release.yml` using PyPI Trusted Publishing (OIDC, `pypa/gh-action-pypi-publish@release/v1`) on GitHub Release `published` (to `pypi`, verifying tag matches `pyproject.toml` version) or manual `workflow_dispatch` (`testpypi` / `pypi`).
+- Only run `twine upload` (TestPyPI or PyPI) locally when explicitly requested by the user.
+- For manual uploads, authenticate with `__token__` and a PyPI API token (`TWINE_USERNAME=__token__`, `TWINE_PASSWORD=pypi-...`, or `~/.pypirc` with `chmod 600`); never commit `.pypirc`, tokens, or `dist/`.
+
+### 5. Skills Installer (`installer/`)
 
 When editing `skills/` or `installer/`:
 
@@ -100,5 +114,6 @@ Before committing or handing off changes:
 2. `.venv/bin/ruff format --check src tests` reports no formatting diffs on touched files.
 3. `.venv/bin/pyright src tests` passes with **0 errors**.
 4. `.venv/bin/pytest -n auto` passes with **0 failures**.
-5. If `skills/` changed: `npm --prefix installer run sync-skills` was run, YAML frontmatter is valid, and documented CLI flags match `src/devto_cli/cli.py`.
-6. Never commit unrelated working-tree artifacts (`.coverage`, `.hypothesis/`, `.ruff_cache/`, `.pytest_cache/`, `.env`).
+5. If `pyproject.toml` or `README.md` changed: `rm -rf dist && uv build` and `.venv/bin/twine check --strict dist/*` pass with **0 warnings/errors**.
+6. If `skills/` changed: `npm --prefix installer run sync-skills` was run, YAML frontmatter is valid, and documented CLI flags match `src/devto_cli/cli.py`.
+7. Never commit unrelated working-tree artifacts (`dist/`, `.coverage`, `.hypothesis/`, `.ruff_cache/`, `.pytest_cache/`, `.env`, `.pypirc`).

@@ -2,14 +2,37 @@
 name = "devto-cli"
 version = "0.1.0"
 description = "CLI for publishing and interacting with the dev.to API"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-    { email = "dacampbell05@gmail.com" }
+    { name = "Duncan Campbell", email = "dacampbell05@gmail.com" },
 ]
 requires-python = ">=3.9"
+keywords = ["devto", "dev.to", "forem", "cli", "blog", "markdown"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: Utilities",
+]
 dependencies = [
     "click>=8.1.8",
     "httpx>=0.28.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/alchemicduncan/devto-cli"
+Repository = "https://github.com/alchemicduncan/devto-cli"
+Issues = "https://github.com/alchemicduncan/devto-cli/issues"
 
 [project.optional-dependencies]
 dev = [
@@ -19,13 +42,14 @@ dev = [
     "pytest-cov>=6.0.0",
     "pytest-xdist>=3.6.0",
     "ruff>=0.9.0",
+    "twine>=6.1.0",
 ]
 
 [project.scripts]
 devto = "devto_cli.cli:cli"
 
 [build-system]
-requires = ["uv_build>=0.9.25,<0.10.0"]
+requires = ["uv_build>=0.9.25,<0.12.0"]
 build-backend = "uv_build"
 
 [tool.ruff]

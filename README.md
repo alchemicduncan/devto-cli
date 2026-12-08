@@ -53,3 +53,52 @@ npx devto-cli-skills install --force    # overwrite existing
 ```
 
 The installer source lives in `installer/` — see `installer/README.md`.
+
+## Publishing to PyPI
+
+### Automated release (GitHub Actions + PyPI Trusted Publishing)
+
+`.github/workflows/release.yml` validates the package (Ruff, Pyright, pytest, `uv build`, `twine check --strict dist/*`) and publishes tokenlessly via [PyPI Trusted Publishing (OIDC)](https://docs.pypi.org/trusted-publishers/).
+
+One-time setup on [PyPI](https://pypi.org/manage/account/publishing/) (and optionally [TestPyPI](https://test.pypi.org/manage/account/publishing/)) under **Add a new pending publisher**:
+
+- **PyPI Project Name**: `devto-cli`
+- **Owner**: `alchemicduncan`
+- **Repository name**: `devto-cli`
+- **Workflow name**: `release.yml`
+- **Environment name**: `pypi` (and `testpypi` on TestPyPI)
+
+Then create matching GitHub Environments (`pypi` and `testpypi`) in **Settings → Environments**.
+
+- **Production release**: bump `version` in `pyproject.toml`, commit/push, and publish a GitHub Release tagged `v<version>` (e.g. `v0.1.0`). The workflow checks that the tag matches `pyproject.toml` and publishes to PyPI.
+- **Manual / TestPyPI release**: run **Actions → Release to PyPI → Run workflow** and choose `testpypi` (default) or `pypi`.
+
+### Local build & manual Twine upload
+
+Follow the [PyPI publishing guide](https://docs.pypi.org/publishing/publishing-to-pypi/) to build and check locally (or upload manually with an API token):
+
+```bash
+# Install dev tools (includes twine)
+uv sync --all-extras
+
+# Build sdist and wheel cleanly
+rm -rf dist && uv build
+
+# Validate package metadata and README rendering
+.venv/bin/twine check --strict dist/*
+```
+
+PyPI requires [API tokens](https://pypi.org/manage/account/token/) (username `__token__`, password `pypi-...`). Test against [TestPyPI](https://test.pypi.org/) first, then publish to PyPI:
+
+```bash
+# Upload to TestPyPI
+TWINE_USERNAME=__token__ TWINE_PASSWORD="pypi-..." .venv/bin/twine upload --repository testpypi dist/*
+
+# Verify install from TestPyPI
+python3 -m pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ devto-cli
+
+# Upload to PyPI
+TWINE_USERNAME=__token__ TWINE_PASSWORD="pypi-..." .venv/bin/twine upload dist/*
+```
+
+Alternatively, store your tokens in `~/.pypirc` (with `chmod 600 ~/.pypirc`) so you can run `.venv/bin/twine upload -r testpypi dist/*` and `.venv/bin/twine upload dist/*` directly.

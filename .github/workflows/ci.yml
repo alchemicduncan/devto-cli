@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, Typecheck & Package Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.11"
+
+      - name: Sync dependencies
+        run: uv sync --all-extras --locked
+
+      - name: Ruff lint
+        run: .venv/bin/ruff check src tests
+
+      - name: Ruff format check
+        run: .venv/bin/ruff format --check src tests
+
+      - name: Pyright typecheck
+        run: .venv/bin/pyright src tests
+
+      - name: Build distributions
+        run: rm -rf dist && uv build
+
+      - name: Validate distributions with Twine
+        run: .venv/bin/twine check --strict dist/*
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Sync dependencies
+        run: uv sync --all-extras --locked
+
+      - name: Run pytest
+        run: .venv/bin/pytest -n auto --cov=devto_cli --cov-report=term-missing:skip-covered
