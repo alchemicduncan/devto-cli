@@ -19,11 +19,12 @@ class DevToClient:
         api_key: str | None = None,
         base_url: str = BASE_URL,
         timeout: float = 10.0,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.api_key = api_key or os.environ.get(API_KEY_ENV)
-        self._http = httpx.Client(base_url=base_url, timeout=timeout)
+        self._http = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
 
-    def __enter__(self) -> "DevToClient":
+    def __enter__(self) -> DevToClient:
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -34,9 +35,7 @@ class DevToClient:
         if self.api_key:
             headers["api-key"] = self.api_key
         elif require_auth:
-            raise DevToError(
-                f"This endpoint requires an API key. Set ${API_KEY_ENV} or pass --api-key."
-            )
+            raise DevToError(f"This endpoint requires an API key. Set ${API_KEY_ENV} or pass --api-key.")
         return headers
 
     def _get(

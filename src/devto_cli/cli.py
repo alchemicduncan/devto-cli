@@ -137,7 +137,8 @@ def articles_create(
     ctx, markdown_file, title, description, tags, published, canonical_url, main_image, series, organization_id
 ):
     """Create a new article from a markdown file (requires API key)."""
-    body = click.open_file(markdown_file, "r", encoding="utf-8").read()
+    with click.open_file(markdown_file, "r", encoding="utf-8") as fh:
+        body = fh.read()
     payload = _build_article_payload(
         body_markdown=body,
         title=title,
@@ -158,10 +159,21 @@ def articles_create(
 @_article_options
 @click.pass_context
 def articles_update(
-    ctx, article_id, markdown_file, title, description, tags, published, canonical_url, main_image, series, organization_id
+    ctx,
+    article_id,
+    markdown_file,
+    title,
+    description,
+    tags,
+    published,
+    canonical_url,
+    main_image,
+    series,
+    organization_id,
 ):
     """Update an existing article from a markdown file (requires API key)."""
-    body = click.open_file(markdown_file, "r", encoding="utf-8").read()
+    with click.open_file(markdown_file, "r", encoding="utf-8") as fh:
+        body = fh.read()
     payload = _build_article_payload(
         body_markdown=body,
         title=title,
