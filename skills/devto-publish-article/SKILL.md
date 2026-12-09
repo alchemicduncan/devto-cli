@@ -38,7 +38,37 @@ To publish immediately:
 uv run devto articles create <FILE>.md --title "..." --tag python --published
 ```
 
-Other flags: `--canonical-url`, `--main-image`, `--series`, `--organization-id`.
+Other flags: `--canonical-url`, `--main-image`, `--series`, `--organization-id`, `--upload-images/--no-upload-images`, `--image-provider`, `--image-option KEY=VALUE`, `--image-base-url`, `--image-upload-cmd`.
+
+## Local images & setup
+
+The dev.to API requires public HTTPS URLs for images. Run `devto setup` (or `devto config setup`) to store your dev.to API key and pick an image hosting plugin (saved to `~/.config/devto-cli/config.json` with `chmod 600`; CLI flags and environment variables still take precedence over stored tokens).
+
+When an image plugin is configured (or overridden via `--image-provider` / `--image-base-url` / `--image-upload-cmd`), `articles create` and `articles update` automatically upload and rewrite local image paths in:
+
+- Inline Markdown images (`![alt](./img.png)`) and HTML `<img src="./img.png">` tags (skipping fenced/inline code blocks and existing `http(s)://` URLs)
+- Frontmatter `cover_image`
+- Local `--main-image` paths
+
+Configure once (interactive or non-interactive):
+
+```bash
+uv run devto setup                                                               # interactive wizard (API key + image plugin)
+uv run devto setup --api-key "..." --provider github -o repo=<owner>/<repo>      # uses $GITHUB_TOKEN or -o token=...
+uv run devto setup --provider cloudinary -o cloud_name=<name> -o upload_preset=<preset>
+uv run devto setup --provider base-url -o base_url=https://example.com/assets
+uv run devto setup --provider command -o command='my-uploader {file}'
+uv run devto config show                                                         # secrets redacted by default
+uv run devto images plugins                                                      # list built-in & installed plugins
+```
+
+Or upload a single image directly:
+
+```bash
+uv run devto images upload ./assets/diagram.png
+```
+
+Pass `--no-upload-images` to skip rewriting on a specific publish call, or `--upload-images` to fail fast if no image host is configured.
 
 ## Update an existing article
 

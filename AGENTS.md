@@ -6,7 +6,10 @@ Guidelines for coding agents working in `devto-cli`.
 
 - `src/devto_cli/` — Python CLI and Forem / dev.to HTTP client (`.venv/`, managed with `uv`):
   - `client.py` — `DevToClient` (`httpx.Client` wrapper for `https://dev.to/api`), `DevToError`, and `DEVTO_API_KEY` authentication headers.
-  - `cli.py` — Click CLI entrypoint (`devto`, exposed via `[project.scripts]`) supporting `articles` and `users` subcommands with JSON output on stdout.
+  - `config.py` — `AppConfig` (optional `api_key` + `images`), `ImageHostConfig`, XDG/env config path resolution (`DEVTO_CONFIG_PATH`), `0o600` JSON persistence, and secret redaction.
+  - `images.py` — `ImageUploader` protocol, `ImageUploaderPlugin` / `PluginOption` declarative plugin registry with `devto_cli.image_plugins` entry-point discovery, `build_image_uploader`, and built-in plugins (`github`, `cloudinary`, `base-url`, `command`).
+  - `markdown.py` — Pure frontmatter (`cover_image`), Markdown image, HTML `<img>`, and `--main-image` rewriter (code-block safe, deduplicated uploads).
+  - `cli.py` — Click CLI entrypoint (`devto`, exposed via `[project.scripts]`) supporting `setup`, `articles`, `users`, `images`, and `config` subcommands with JSON output on stdout.
   - `__main__.py` — Module entrypoint (`python -m devto_cli`).
 - `tests/` — Unit, mock-HTTP (`httpx.MockTransport`), CLI (`CliRunner`), and property-based (`Hypothesis`) tests (`.venv/bin/pytest`).
 - `skills/` — Canonical Claude Code-compatible agent skills (`<skill-name>/SKILL.md`), auto-loaded locally via the `.claude/skills` symlink:

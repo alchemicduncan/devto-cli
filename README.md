@@ -33,6 +33,60 @@ uv run devto articles update 1234567 post.md --published
 
 Output is JSON on stdout — pipe to `jq` to filter.
 
+## Setup & local image hosting (plugin architecture)
+
+Because the public dev.to API only accepts hosted HTTPS image URLs, `devto-cli` includes a pluggable `ImageUploaderPlugin` architecture and a unified `devto setup` command. Configuration (optional `dev.to` API key + selected image plugin and options/tokens) is saved to `~/.config/devto-cli/config.json` with `chmod 600` (overridable via `DEVTO_CONFIG_PATH`). Precedence is always `CLI flag > environment variable > saved config`, and secrets are redacted (`***`) in CLI output by default.
+
+```bash
+# Interactive setup wizard (dev.to API key + image host plugin)
+uv run devto setup
+
+# Or configure non-interactively for any plugin using -o KEY=VALUE:
+uv run devto setup --api-key "..." --provider github -o repo=your-user/devto-assets -o token="ghp_..."
+uv run devto setup --provider cloudinary -o cloud_name=mycloud -o upload_preset=mypreset
+uv run devto setup --provider base-url -o base_url=https://example.com/assets
+uv run devto setup --provider command -o command='my-upload-script {file}'
+
+# Inspect config (secrets redacted), list installed plugins, or reset
+uv run devto config show
+uv run devto images plugins
+uv run devto config reset
+
+# Upload a single local image directly
+uv run devto images upload ./assets/diagram.png
+```
+
+Once configured, `articles create` and `articles update` automatically upload and rewrite local image paths in inline Markdown (`![alt](./img.png)`), HTML `<img src="...">`, frontmatter `cover_image`, and `--main-image` (use `--no-upload-images` to skip, or `--image-provider` / `--image-option` / `--image-base-url` / `--image-upload-cmd` for one-off overrides).
+
+### Adding a custom image backend plugin
+
+Implement `ImageUploader` (`upload(self, file_path: Path) -> str`) and expose an `ImageUploaderPlugin` via Python entry points (`[project.entry-points."devto_cli.image_plugins"]`) or `register_image_plugin(...)`:
+
+```python
+from pathlib import Path
+from devto_cli import ImageUploaderPlugin, PluginOption, register_image_plugin
+
+class MyUploader:
+    def __init__(self, bucket: str, token: str) -> None:
+        self.bucket, self.token = bucket, token
+
+    def upload(self, file_path: Path) -> str:
+        ...  # upload and return public HTTPS URL
+
+plugin = ImageUploaderPlugin(
+    name="my-cdn",
+    description="Upload images to My CDN",
+    options=(
+        PluginOption(name="bucket", prompt="Bucket name", required=True),
+        PluginOption(name="token", prompt="API token", secret=True),
+    ),
+    factory=lambda opts, _base_dir, _transport: MyUploader(opts["bucket"], opts.get("token", "")),
+)
+register_image_plugin(plugin)
+```
+
+Registered plugins automatically appear in `devto setup`, `devto images plugins`, and `devto images upload` — including masked prompts and secret redaction for any `PluginOption(secret=True)`.
+
 ## Agent skills
 
 The repo also ships agent skills (Claude Code-compatible `SKILL.md` files) that teach an agent how to drive this CLI:

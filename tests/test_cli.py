@@ -13,8 +13,14 @@ from hypothesis import strategies as st
 
 from devto_cli.cli import _build_article_payload, cli
 from devto_cli.client import API_KEY_ENV, DevToClient
+from devto_cli.config import CONFIG_PATH_ENV
 
 cli_module = importlib.import_module("devto_cli.cli")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_config_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv(CONFIG_PATH_ENV, str(tmp_path / "devto-config.json"))
 
 
 def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
@@ -240,3 +246,199 @@ def test_build_article_payload_preserves_override_semantics(
         assert payload["tags"] == list(tags)
     else:
         assert "tags" not in payload
+
+
+def test_setup_config_tokens_and_redaction(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv(API_KEY_ENV, raising=False)
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json=[{"id": 9, "title": "Draft"}])
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+
+    res_initial = runner.invoke(cli, ["config", "show"])
+    assert res_initial.exit_code == 0
+    initial_data = json.loads(res_initial.stdout)
+    assert initial_data["exists"] is False
+    assert initial_data["config"]["images"]["provider"] == "none"
+
+    # Non-interactive `devto setup` stores both dev.to api_key and github token, redacting stdout
+    res_setup = runner.invoke(
+        cli,
+        [
+            "setup",
+            "--api-key",
+            "devto_saved_key",
+            "--provider",
+            "github",
+            "-o",
+            "repo=alchemicduncan/devto-assets",
+            "-o",
+            "path_prefix=blog",
+            "-o",
+            "token=ghp_saved_token",
+        ],
+    )
+    assert res_setup.exit_code == 0
+    setup_data = json.loads(res_setup.stdout)
+    assert setup_data["config"]["api_key"] == "***"
+    assert setup_data["config"]["images"]["provider"] == "github"
+    assert setup_data["config"]["images"]["options"]["repo"] == "alchemicduncan/devto-assets"
+    assert setup_data["config"]["images"]["options"]["path_prefix"] == "blog"
+    assert setup_data["config"]["images"]["options"]["token"] == "***"
+    assert "devto_saved_key" not in res_setup.stdout
+    assert "ghp_saved_token" not in res_setup.stdout
+
+    # Authenticated CLI command automatically uses saved api_key when env/flag are unset
+    res_me = runner.invoke(cli, ["articles", "me"])
+    assert res_me.exit_code == 0
+    assert captured[0].headers["api-key"] == "devto_saved_key"
+
+    # Environment variable overrides saved api_key
+    monkeypatch.setenv(API_KEY_ENV, "env_override_key")
+    res_me_env = runner.invoke(cli, ["articles", "me"])
+    assert res_me_env.exit_code == 0
+    assert captured[1].headers["api-key"] == "env_override_key"
+    monkeypatch.delenv(API_KEY_ENV)
+
+    # `config show` redacts by default, reveals only with --reveal-secrets
+    res_show = runner.invoke(cli, ["config", "show"])
+    assert json.loads(res_show.stdout)["config"]["api_key"] == "***"
+    res_revealed = runner.invoke(cli, ["config", "show", "--reveal-secrets"])
+    assert json.loads(res_revealed.stdout)["config"]["api_key"] == "devto_saved_key"
+    assert json.loads(res_revealed.stdout)["config"]["images"]["options"]["token"] == "ghp_saved_token"
+
+    # Interactive wizard keeps saved api_key when blank and switches provider to base-url
+    res_interactive = runner.invoke(
+        cli,
+        ["setup"],
+        input="\nbase-url\nhttps://roboticsconcepts.dev/assets\n",
+    )
+    assert res_interactive.exit_code == 0
+    interactive_data = json.loads(res_interactive.stdout[res_interactive.stdout.index("{") :])
+    assert interactive_data["config"]["api_key"] == "***"
+    assert interactive_data["config"]["images"] == {
+        "provider": "base-url",
+        "options": {"base_url": "https://roboticsconcepts.dev/assets"},
+    }
+
+    # --clear-api-key removes stored api_key
+    res_clear = runner.invoke(cli, ["setup", "--clear-api-key"])
+    assert res_clear.exit_code == 0
+    assert "api_key" not in json.loads(res_clear.stdout)["config"]
+
+    res_reset = runner.invoke(cli, ["config", "reset"])
+    assert res_reset.exit_code == 0
+    assert json.loads(res_reset.stdout)["removed"] is True
+
+
+def test_images_plugins_and_custom_plugin_cli_flow(tmp_path: Path) -> None:
+    from devto_cli.images import ImageUploaderPlugin, PluginOption, get_image_plugin_registry
+
+    runner = CliRunner()
+    res_plugins = runner.invoke(cli, ["images", "plugins"])
+    assert res_plugins.exit_code == 0
+    names = {p["name"] for p in json.loads(res_plugins.stdout)}
+    assert {"github", "cloudinary", "base-url", "command"}.issubset(names)
+
+    class _CustomUploader:
+        def __init__(self, prefix: str) -> None:
+            self.prefix = prefix
+
+        def upload(self, file_path: Path) -> str:
+            return f"https://custom.cdn/{self.prefix}/{file_path.name}"
+
+    custom_plugin = ImageUploaderPlugin(
+        name="test-custom",
+        description="Test custom uploader plugin",
+        options=(PluginOption(name="prefix", prompt="Prefix", required=True),),
+        factory=lambda opts, _base, _t: _CustomUploader(opts["prefix"]),
+    )
+    registry = get_image_plugin_registry()
+    registry.register(custom_plugin, overwrite=True)
+    try:
+        img = tmp_path / "banner.png"
+        img.write_bytes(b"png")
+
+        res_setup = runner.invoke(cli, ["setup", "--provider", "test-custom", "-o", "prefix=posts"])
+        assert res_setup.exit_code == 0
+        assert json.loads(res_setup.stdout)["config"]["images"] == {
+            "provider": "test-custom",
+            "options": {"prefix": "posts"},
+        }
+
+        res_upload = runner.invoke(cli, ["images", "upload", str(img)])
+        assert res_upload.exit_code == 0
+        assert json.loads(res_upload.stdout)["url"] == "https://custom.cdn/posts/banner.png"
+    finally:
+        registry.unregister("test-custom")
+
+
+def test_images_upload_and_article_auto_rewrite(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv(API_KEY_ENV, "env-token")
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        if request.method == "POST" and request.url.path == "/api/articles":
+            return httpx.Response(201, json={"id": 200, "url": "https://dev.to/alice/with-images"})
+        if request.method == "PUT" and request.url.path == "/api/articles/200":
+            return httpx.Response(200, json={"id": 200, "published": True})
+        return httpx.Response(404, text="not found")
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    cover = assets / "cover.png"
+    cover.write_bytes(b"cover")
+    pic = assets / "pic.png"
+    pic.write_bytes(b"pic")
+
+    md_file = tmp_path / "post.md"
+    md_file.write_text(
+        "---\ntitle: Images Post\ncover_image: ./assets/cover.png\n---\n\n![diagram](./assets/pic.png)\n",
+        encoding="utf-8",
+    )
+
+    # Without config: --upload-images fails cleanly to stderr
+    res_unconfigured = runner.invoke(cli, ["articles", "create", str(md_file), "--upload-images"])
+    assert res_unconfigured.exit_code == 1
+    assert res_unconfigured.stdout == ""
+    assert "devto setup" in res_unconfigured.stderr
+
+    # Configure base-url host via setup
+    res_cfg = runner.invoke(
+        cli,
+        ["setup", "--provider", "base-url", "--base-url", "https://cdn.example.com/posts"],
+    )
+    assert res_cfg.exit_code == 0
+
+    # Standalone image upload command
+    res_img = runner.invoke(cli, ["images", "upload", str(pic)])
+    assert res_img.exit_code == 0
+    assert json.loads(res_img.stdout)["url"] == "https://cdn.example.com/posts/pic.png"
+
+    # Auto-rewrites frontmatter cover_image, inline markdown image, and local --main-image
+    res_create = runner.invoke(
+        cli,
+        ["articles", "create", str(md_file), "--main-image", str(cover), "--draft"],
+    )
+    assert res_create.exit_code == 0
+    sent_create = json.loads(captured[0].content)["article"]
+    assert "cover_image: https://cdn.example.com/posts/assets/cover.png" in sent_create["body_markdown"]
+    assert "![diagram](https://cdn.example.com/posts/assets/pic.png)" in sent_create["body_markdown"]
+    assert sent_create["main_image"] == "https://cdn.example.com/posts/assets/cover.png"
+
+    # --no-upload-images skips rewriting even when host is configured
+    res_skip = runner.invoke(
+        cli,
+        ["articles", "update", "200", str(md_file), "--no-upload-images"],
+    )
+    assert res_skip.exit_code == 0
+    sent_skip = json.loads(captured[1].content)["article"]
+    assert "![diagram](./assets/pic.png)" in sent_skip["body_markdown"]
